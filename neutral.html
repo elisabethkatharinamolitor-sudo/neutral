@@ -75,100 +75,56 @@
   </div>
 
   <script>
-    const v = document.getElementById("v");
-    const c = document.getElementById("c");
-    const ctx = c.getContext("2d");
-    const overlay = document.getElementById("overlay");
-    const btn = document.getElementById("startBtn");
+  const v = document.getElementById("v");
+  const c = document.getElementById("c");
+  const ctx = c.getContext("2d");
+  const overlay = document.getElementById("overlay");
+  const btn = document.getElementById("startBtn");
 
-    let started = false;
-    let pauseCount = 0;
+  function log(...a){ console.log("[neutral]", ...a); }
 
-    function notifyParent(type, payload = {}) {
-      try {
-        window.parent?.postMessage(
-          { qpVideoEvent: type, condition: "neutral", ...payload },
-          "*"
-        );
-      } catch {}
+  v.controls = false;
+  v.playbackRate = 1.0;
+
+  v.addEventListener("error", () => {
+    const err = v.error;
+    log("VIDEO ERROR", err ? {code: err.code, message: err.message} : err);
+    alert("Video kann nicht geladen werden. Prüfe: Dateiname/Pfad + ob neutral.mp4 wirklich neben neutral.html liegt.");
+  });
+
+  v.addEventListener("loadedmetadata", () => {
+    log("loadedmetadata", { w: v.videoWidth, h: v.videoHeight, duration: v.duration });
+    c.width = v.videoWidth || 1280;
+    c.height = v.videoHeight || 720;
+  });
+
+  v.addEventListener("canplay", () => log("canplay"));
+  v.addEventListener("playing", () => log("playing"));
+
+  function drawLoop() {
+    if (v.readyState >= 2) {
+      if (c.width !== v.videoWidth && v.videoWidth) c.width = v.videoWidth;
+      if (c.height !== v.videoHeight && v.videoHeight) c.height = v.videoHeight;
+      ctx.drawImage(v, 0, 0, c.width, c.height);
     }
-
-    // keine Controls, feste Geschwindigkeit
-    v.controls = false;
-    v.playbackRate = 1.0;
-    v.addEventListener("ratechange", () => {
-      if (v.playbackRate !== 1.0) v.playbackRate = 1.0;
-    });
-
-    // Pause-Versuche zählen + sofort weiterlaufen
-    v.addEventListener("pause", () => {
-      if (!started || v.ended) return;
-      pauseCount++;
-      notifyParent("pauseAttempt", {
-        pauseCount,
-        currentTime: v.currentTime,
-        t: Date.now()
-      });
-      setTimeout(() => v.play().catch(()=>{}), 0);
-    });
-
-    // Tastatur & Medientasten blocken
-    window.addEventListener("keydown", (e) => {
-      const blocked = [" ", "k", "K", "MediaPlayPause", "MediaStop"];
-      if (blocked.includes(e.key)) {
-        if (started) {
-          pauseCount++;
-          notifyParent("pauseAttempt", {
-            pauseCount,
-            via: "keydown",
-            key: e.key,
-            currentTime: v.currentTime,
-            t: Date.now()
-          });
-        }
-        e.preventDefault();
-        e.stopPropagation();
-      }
-    }, { capture: true, passive: false });
-
-    function resizeCanvas() {
-      c.width = v.videoWidth || 1280;
-      c.height = v.videoHeight || 720;
+    if ("requestVideoFrameCallback" in HTMLVideoElement.prototype) {
+      v.requestVideoFrameCallback(drawLoop);
+    } else {
+      requestAnimationFrame(drawLoop);
     }
+  }
 
-    function drawLoop() {
-      if (!started) return;
-
-      if (v.readyState >= 2) {
-        if (
-          (c.width !== v.videoWidth && v.videoWidth) ||
-          (c.height !== v.videoHeight && v.videoHeight)
-        ) {
-          resizeCanvas();
-        }
-        ctx.drawImage(v, 0, 0, c.width, c.height);
-      }
-
-      if ("requestVideoFrameCallback" in HTMLVideoElement.prototype) {
-        v.requestVideoFrameCallback(() => drawLoop());
-      } else {
-        requestAnimationFrame(drawLoop);
-      }
+  btn.addEventListener("click", async () => {
+    try {
+      overlay.style.display = "none";
+      log("start clicked, trying play()");
+      await v.play();
+      drawLoop();
+    } catch (e) {
+      log("play() failed", e);
+      alert("Play blockiert. Bitte nochmal klicken oder im Browser Autoplay/Media erlauben.");
     }
-
-    v.addEventListener("loadedmetadata", resizeCanvas);
-
-    btn.addEventListener("click", async () => {
-      try {
-        started = true;
-        overlay.style.display = "none";
-        notifyParent("started", { t: Date.now() });
-        await v.play();
-        drawLoop();
-      } catch {
-        alert("Bitte erneut auf Start klicken.");
-      }
-    });
-  </script>
+  });
+</script>
 </body>
 </html>
